@@ -1,0 +1,12 @@
+mysh
+test_lexer
+build/
+*.o
+*.d
+*.out
+*.exe
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
