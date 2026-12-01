@@ -159,7 +159,22 @@ static lexer_status_t scan_operator(lexer_ctx_t *ctx) {
     return LEX_OK;
 }
 
- 
+static lexer_status_t scan_single_quotes(lexer_ctx_t *ctx) {
+    ctx->wb.active = true;
+    ctx->wb.quoted = true;
+    ctx->pos++;
+
+    while (ctx->input[ctx->pos] != '\0' && ctx->input[ctx->pos] != '\'') {
+        if (!word_push(&ctx->wb, ctx->input[ctx->pos++])) {
+            return fail_lex(ctx, LEX_ERR_NOMEM, "out of memory");
+        }
+    }
+    if (ctx->input[ctx->pos] != '\'') {
+        return fail_lex(ctx, LEX_ERR_UNCLOSED_SINGLE_QUOTE, "syntax error: unclosed single quote");
+    }
+    ctx->pos++;
+    return LEX_OK;
+}
 
 static lexer_status_t scan_double_quotes(lexer_ctx_t *ctx) {
     ctx->wb.active = true;
