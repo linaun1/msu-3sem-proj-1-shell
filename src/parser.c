@@ -66,7 +66,7 @@ static bool parse_redirection(parser_ctx_t *ctx, redir_list_t *redirs) {
     if (strncmp(path, "/dev/tcp/", 9) == 0 || strncmp(path, "/dev/udp/", 9) == 0) {
         fail_parse(ctx, PARSE_ERR_UNSUPPORTED, "unsupported redirection path");
         return false;
-    }
+    } // ??????????????????????????????????????А НАХУЯ НАМ ЭТО НУЖНО
 
     if (redirs->count >= redirs->capacity) {
         size_t new_cap = (redirs->capacity == 0) ? INITIAL_CAP : redirs->capacity * 2;
@@ -203,11 +203,8 @@ static ast_node_t *parse_command(parser_ctx_t *ctx) {
 
 static bool push_pipeline_cmd(parser_ctx_t *ctx, ast_node_t *pipe_node, ast_node_t *cmd) {
     if (pipe_node->data.pipeline.count >= pipe_node->data.pipeline.cap) {
-        size_t new_cap = (pipe_node->data.pipeline.cap == 0)
-                             ? INITIAL_CAP
-                             : pipe_node->data.pipeline.cap * 2;
-        ast_node_t **new_cmds = realloc(pipe_node->data.pipeline.commands,
-                                        new_cap * sizeof(ast_node_t *));
+        size_t new_cap = (pipe_node->data.pipeline.cap == 0) ? INITIAL_CAP : pipe_node->data.pipeline.cap * 2;
+        ast_node_t **new_cmds = realloc(pipe_node->data.pipeline.commands, new_cap * sizeof(ast_node_t *));
         if (new_cmds == nullptr) {
             fail_parse(ctx, PARSE_ERR_NOMEM, "out of memory");
             return false;
@@ -370,15 +367,14 @@ static ast_node_t *parse_list(parser_ctx_t *ctx, bool stop_at_rparen) {
     return list_node;
 }
 
-parser_status_t parser_parse(const token_list_t *tokens, ast_node_t **out_root,
-                             parser_error_t *out_err) {
+parser_status_t parser_parse(const token_list_t *tokens, ast_node_t **out_root, parser_error_t *out_err) {
     if (tokens == nullptr || out_root == nullptr) {
         return PARSE_ERR_NOMEM;
     }
     *out_root = nullptr;
     if (out_err != nullptr) {
         *out_err = (parser_error_t){ .status = PARSE_OK, .message = "" };
-    }
+    } // ???
 
     parser_ctx_t ctx = {
         .tokens = tokens,

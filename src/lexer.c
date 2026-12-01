@@ -8,21 +8,21 @@
 #define INITIAL_WORD_CAP 32
 
 typedef struct {
-    char *data;
-    size_t len;
-    size_t cap;
+    char *data; //динам массив букв в куче
+    size_t len; 
+    size_t cap; //кол-во байт под дату
     bool active;
-    bool quoted;
+    bool quoted; // кавычки или слеш
 } word_buf_t;
 
 typedef struct {
-    const char *input;
+    const char *input; //ук на исх начало стр
     size_t pos;
     word_buf_t wb;
     token_list_t *out_list;
     lexer_error_t *out_err;
-} lexer_ctx_t;
-
+} lexer_ctx_t; //состояние лексера
+ 
 static lexer_status_t fail_lex(lexer_ctx_t *ctx, lexer_status_t status, const char *msg) {
     if (ctx->out_err != nullptr) {
         ctx->out_err->status = status;
@@ -97,9 +97,6 @@ static size_t line_cont_len(const char *s, size_t pos) {
     if (s[pos + 1] == '\n') {
         return 2;
     }
-    if (s[pos + 1] == '\r' && s[pos + 2] == '\n') {
-        return 3;
-    }
     return 0;
 }
 
@@ -119,40 +116,34 @@ static bool is_fd_prefix(const word_buf_t *wb) {
 }
 
 static bool is_operator_meta(char c) {
-    return c == '|' || c == '&' || c == ';' ||
-           c == '(' || c == ')' || c == '<' || c == '>';
+    if (c == '|' || c == '&' || c == ';' || c == '(' || c == ')' || c == '<' || c == '>') {
+        return true;
+    }
+    return false;
 }
 
 static lexer_status_t scan_operator(lexer_ctx_t *ctx) {
     char c = ctx->input[ctx->pos];
 
-    if ((c == '<' || c == '>') && is_fd_prefix(&ctx->wb)) {
+    if ((c == '<' || c == '>') && is_fd_prefix(&ctx->wb) == true) {
         return fail_lex(ctx, LEX_ERR_UNSUPPORTED,
                         "unsupported redirection with explicit file descriptor");
     }
-    if (!flush_word(ctx->out_list, &ctx->wb)) {
-        return fail_lex(ctx, LEX_ERR_NOMEM, "out of memory");
+    
+    if (flush_word(ctx->out_list, &ctx->wb) == false) {
+    return fail_lex(ctx, LEX_ERR_NOMEM, "out of memory");
     }
-
-    size_t next_pos = ctx->pos + 1;
-    while (line_cont_len(ctx->input, next_pos) > 0 &&
-           ctx->input[next_pos + line_cont_len(ctx->input, next_pos)] != '\0') {
-        next_pos += line_cont_len(ctx->input, next_pos);
-    }
-    char next_c = ctx->input[next_pos];
-
-    if ((c == '|' && next_c == '&') || (c == '&' && next_c == '>') ||
-        (c == ';' && next_c == ';') || (c == '<' && (next_c == '<' || next_c == '>' || next_c == '&')) ||
-        (c == '>' && (next_c == '|' || next_c == '&'))) {
-        return fail_lex(ctx, LEX_ERR_UNSUPPORTED, "unsupported operator");
-    }
-
+    
+    char next_c = ctx->input[ctx->pos + 1];
     token_type_t type;
     bool two_char = false;
 
     if (c == '|' && next_c == '|')      { type = TOKEN_OR_IF;        two_char = true; }
     else if (c == '&' && next_c == '&') { type = TOKEN_AND_IF;       two_char = true; }
     else if (c == '>' && next_c == '>') { type = TOKEN_REDIR_APPEND; two_char = true; }
+    else if (c != '(' && c != ')' && is_operator_meta(next_c) && next_c != '(' && next_c != ')') {
+        return fail_lex(ctx, LEX_ERR_UNSUPPORTED, "unsupported operator");
+    }
     else if (c == '|')                  { type = TOKEN_PIPE; }
     else if (c == '&')                  { type = TOKEN_AMP; }
     else if (c == ';')                  { type = TOKEN_SEMI; }
@@ -161,29 +152,14 @@ static lexer_status_t scan_operator(lexer_ctx_t *ctx) {
     else if (c == '<')                  { type = TOKEN_REDIR_IN; }
     else                                { type = TOKEN_REDIR_OUT; }
 
-    if (!token_push(ctx->out_list, type, nullptr)) {
+    if (token_push(ctx->out_list, type, nullptr) == false) {
         return fail_lex(ctx, LEX_ERR_NOMEM, "out of memory");
     }
-    ctx->pos = two_char ? (next_pos + 1) : (ctx->pos + 1);
+    ctx->pos += two_char ? 2 : 1;
     return LEX_OK;
 }
 
-static lexer_status_t scan_single_quotes(lexer_ctx_t *ctx) {
-    ctx->wb.active = true;
-    ctx->wb.quoted = true;
-    ctx->pos++;
-
-    while (ctx->input[ctx->pos] != '\0' && ctx->input[ctx->pos] != '\'') {
-        if (!word_push(&ctx->wb, ctx->input[ctx->pos++])) {
-            return fail_lex(ctx, LEX_ERR_NOMEM, "out of memory");
-        }
-    }
-    if (ctx->input[ctx->pos] != '\'') {
-        return fail_lex(ctx, LEX_ERR_UNCLOSED_SINGLE_QUOTE, "syntax error: unclosed single quote");
-    }
-    ctx->pos++;
-    return LEX_OK;
-}
+ 
 
 static lexer_status_t scan_double_quotes(lexer_ctx_t *ctx) {
     ctx->wb.active = true;

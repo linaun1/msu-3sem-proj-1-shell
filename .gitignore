@@ -1,5 +1,7 @@
 mysh
 test_lexer
+test_parser
+test_executor
 build/
 *.o
 *.d

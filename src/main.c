@@ -1,3 +1,5 @@
+#include "executor.h"
+#include "jobs.h"
 #include "lexer.h"
 #include "parser.h"
 
@@ -49,22 +51,29 @@ static bool parse_args(int argc, char **argv, shell_config_t *cfg) {
     return true;
 }
 
-static ssize_t read_line_eintr(char **lineptr, size_t *n, FILE *stream) {
+static ssize_t read_line_eintr(char **lineptr, size_t *n, FILE *stream, bool *out_sigint) {
+    *out_sigint = false;
     while (true) {
         errno = 0;
         ssize_t ret = getline(lineptr, n, stream);
         if (ret == -1 && errno == EINTR) {
             clearerr(stream);
+            if (jobs_consume_sigint()) {
+                *out_sigint = true;
+                return -2;
+            }
             continue;
         }
         return ret;
     }
 }
 
-static char *read_logical_command(FILE *stream, bool interactive, bool *out_eof) {
+static char *read_logical_command(FILE *stream, bool interactive, bool *out_eof, bool *out_interrupted) {
     *out_eof = false;
+    *out_interrupted = false;
 
     if (interactive) {
+        jobs_notify();
         fputs(PROMPT_PRIMARY, stdout);
         fflush(stdout);
     }
@@ -75,10 +84,21 @@ static char *read_logical_command(FILE *stream, bool interactive, bool *out_eof)
     size_t line_cap = 0;
 
     while (true) {
-        ssize_t nread = read_line_eintr(&line, &line_cap, stream);
+        bool sigint = false;
+        ssize_t nread = read_line_eintr(&line, &line_cap, stream, &sigint);
+        if (sigint) {
+            *out_interrupted = true;
+            if (interactive) {
+                fputc('\n', stdout);
+                fflush(stdout);
+            }
+            free(accum);
+            free(line);
+            return nullptr;
+        }
         if (nread < 0) {
             *out_eof = true;
-            if (interactive) {
+            if (interactive && accum == nullptr) {
                 fputc('\n', stdout);
                 fflush(stdout);
             }
@@ -111,13 +131,13 @@ static char *read_logical_command(FILE *stream, bool interactive, bool *out_eof)
     return accum;
 }
 
-static bool process_input(const char *input, const shell_config_t *cfg, int *last_status) {
+static bool process_input(const char *input, const shell_config_t *cfg, shell_state_t *state) {
     token_list_t tokens = { 0 };
     lexer_error_t lex_err = { 0 };
 
     if (lexer_tokenize(input, &tokens, &lex_err) != LEX_OK) {
         fprintf(stderr, "%s: %s\n", PROG_NAME, lex_err.message);
-        *last_status = EXIT_SYNTAX_ERROR;
+        state->last_status = EXIT_SYNTAX_ERROR;
         return cfg->interactive;
     }
 
@@ -134,16 +154,19 @@ static bool process_input(const char *input, const shell_config_t *cfg, int *las
 
     if (pst != PARSE_OK) {
         fprintf(stderr, "%s: %s\n", PROG_NAME, parse_err.message);
-        *last_status = EXIT_SYNTAX_ERROR;
+        state->last_status = EXIT_SYNTAX_ERROR;
         return cfg->interactive;
     }
 
     if (cfg->dump_ast) {
         ast_dump(ast, stdout);
+        ast_free(ast);
+        return true;
     }
 
+    execute_ast(ast, state);
     ast_free(ast);
-    return true;
+    return !state->should_exit;
 }
 
 int main(int argc, char **argv) {
@@ -152,21 +175,37 @@ int main(int argc, char **argv) {
         return EXIT_SYNTAX_ERROR;
     }
 
-    int last_status = 0;
+    if (!cfg.dump_tokens && !cfg.dump_ast) {
+        jobs_init(cfg.interactive);
+    }
+
+    shell_state_t state = { .interactive = cfg.interactive };
 
     if (cfg.has_command_str) {
-        process_input(cfg.command_str, &cfg, &last_status);
-        return last_status;
+        process_input(cfg.command_str, &cfg, &state);
+        jobs_cleanup();
+        return state.should_exit ? state.exit_code : state.last_status;
     }
 
     while (true) {
         bool eof = false;
-        char *cmd_line = read_logical_command(stdin, cfg.interactive, &eof);
+        bool interrupted = false;
+        char *cmd_line = read_logical_command(stdin, cfg.interactive, &eof, &interrupted);
+        if (interrupted) {
+            state.exit_warned = false;
+            continue;
+        }
         if (cmd_line == nullptr) {
+            if (eof && cfg.interactive && jobs_has_stopped() && !state.exit_warned) {
+                fprintf(stderr, "%s: There are stopped jobs.\n", PROG_NAME);
+                state.exit_warned = true;
+                clearerr(stdin);
+                continue;
+            }
             break;
         }
 
-        bool cont = process_input(cmd_line, &cfg, &last_status);
+        bool cont = process_input(cmd_line, &cfg, &state);
         free(cmd_line);
 
         if (!cont || eof) {
@@ -174,5 +213,6 @@ int main(int argc, char **argv) {
         }
     }
 
-    return last_status;
+    jobs_cleanup();
+    return state.should_exit ? state.exit_code : state.last_status;
 }

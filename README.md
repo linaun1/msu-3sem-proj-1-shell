@@ -8,6 +8,7 @@
 make all
 make debug
 make test
+make integration
 make clean
 ```
 

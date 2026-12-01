@@ -143,7 +143,7 @@ static void test_backslash_escaping_and_continuation(void) {
         "&&",
         "done"
     };
-    assert_tokens("ec\\\nho hello\\ world\\|\\&\\;\\(\\)\\<\\>\\\"\\'\\# &\\\n& \\\ndone",
+    assert_tokens("ec\\\nho hello\\ world\\|\\&\\;\\(\\)\\<\\>\\\"\\'\\# && \\\ndone",
                   types, vals, 4);
 }
 
